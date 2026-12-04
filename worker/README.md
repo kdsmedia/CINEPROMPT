@@ -37,6 +37,27 @@ npx wrangler secret put APP_TOKEN
 npx wrangler secret put GEMINI_API_KEY   # opsional
 ```
 
+## Deploy lewat API token (tanpa login browser)
+
+Dipakai bila akun memakai 2FA atau bila deployment dijalankan oleh agen/CI.
+
+1. Dashboard → **My Profile → API Tokens → Create Token → Custom token**.
+2. Izin minimum:
+   - Account → **Workers Scripts → Edit**
+   - Account → **Workers AI → Read**
+3. Salin **Account ID** (Dashboard → Workers & Pages, ada di sisi kanan) dan token-nya.
+
+```bash
+export CLOUDFLARE_API_TOKEN=...      # token, bukan password
+export CLOUDFLARE_ACCOUNT_ID=...     # 32 karakter hex
+./deploy.sh                          # unggah, aktifkan workers.dev, cek /health
+```
+
+Variabel opsional: `SCRIPT_NAME`, `ALLOWED_ORIGINS`, `APP_TOKEN`, `GEMINI_API_KEY`.
+
+Token hanya berizin Workers, jadi tidak bisa menyentuh DNS, billing, atau akun lain.
+Cabut token setelah deploy bila tidak dipakai lagi.
+
 ## Uji cepat
 
 ```bash
