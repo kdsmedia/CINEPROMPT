@@ -294,7 +294,7 @@
                             <input id="castPhotoInput" type="file" accept="image/*" multiple class="hidden" onchange="handleCastPhotoFiles(event)">
                         </div>
                         <div id="castPhotoList" class="space-y-2"></div>
-                        <p class="text-[11px] text-zinc-400 leading-relaxed">Foto referensi dikirim ke model Gemini image yang mendukung input gambar. Kemiripan tetap bergantung pada model, izin API, dan kuota.</p>
+                        <p class="text-[11px] text-zinc-400 leading-relaxed">Foto dibaca oleh model Gemini image (butuh API Key Gemini). Sumber gratis Cloudflare FLUX hanya memproses teks, jadi tanpa API Key Gemini wajah pemeran tidak bisa dikunci dari foto. Beri nama foto sesuai nama pemeran agar wajah terpasang tepat.</p>
                     </div>
 
                     <!-- Peringatan Mode Contoh (tanpa API Key) -->
@@ -919,9 +919,12 @@
 
         async function callImageProvider(parts, promptText, aspectRatio = '16:9', options = {}) {
             const workerPrompt = options.workerPrompt || promptText;
+            const hasReferences = (parts || []).some(part => part.inlineData?.data);
             const providers = [];
+            // Foto acuan hanya bisa dibaca model multimodal, jadi Gemini didahulukan saat ada referensi.
+            if (hasReferences && getImageApiKey()) providers.push('gemini');
             if (getWorkerUrl()) providers.push('worker');
-            if (getImageApiKey()) providers.push('gemini');
+            if (getImageApiKey() && !providers.includes('gemini')) providers.push('gemini');
             if (!providers.length) {
                 throw new Error('Belum ada sumber gambar. Isi API Key Gemini atau URL Cloudflare Worker.');
             }
@@ -929,9 +932,15 @@
             const failures = [];
             for (const provider of providers) {
                 try {
-                    return provider === 'worker'
+                    const result = provider === 'worker'
                         ? await callWorkerImageModel(workerPrompt, aspectRatio)
                         : await callGeminiImageModel(parts, aspectRatio);
+                    if (!result.source) result.source = provider;
+                    if (result.usedReferenceImages === undefined) {
+                        result.usedReferenceImages = provider === 'gemini' && hasReferences;
+                    }
+                    if (!result.usedReferenceImages && hasReferences) warnReferencesNeedGemini();
+                    return result;
                 } catch (err) {
                     const message = String(err?.message || err);
                     failures.push(`${provider}: ${message}`);
@@ -1435,7 +1444,10 @@ ${text}`;
                 }
             }
             event.target.value = '';
-            if (added) showToast(`${added} foto pemeran berhasil ditambahkan dan dikompresi.`, 'success');
+            if (added) {
+                showToast(`${added} foto pemeran berhasil ditambahkan dan dikompresi.`, 'success');
+                if (!getImageApiKey()) warnReferencesNeedGemini();
+            }
         }
 
         function renderCastPhotoList() {
@@ -1656,7 +1668,7 @@ ${text}`;
                 });
                 const data = await res.json();
                 const b64 = data?.data?.[0]?.b64_json;
-                if (b64) return { mimeType: 'image/png', base64: b64 };
+                if (b64) return { mimeType: 'image/png', base64: b64, source: 'grok', usedReferenceImages: false };
                 if (data?.data?.[0]?.url) {
                     const imageResponse = await fetch(data.data[0].url);
                     if (!imageResponse.ok) throw new Error(`Gagal mengambil gambar Grok (${imageResponse.status}).`);
@@ -1667,7 +1679,7 @@ ${text}`;
                         reader.onerror = reject;
                         reader.readAsDataURL(blob);
                     });
-                    return { mimeType: blob.type || 'image/png', base64: dataUrl.split(',')[1] || '' };
+                    return { mimeType: blob.type || 'image/png', base64: dataUrl.split(',')[1] || '', source: 'grok', usedReferenceImages: false };
                 }
                 throw new Error(data?.error?.message || 'Grok tidak mengirim gambar.');
             }
@@ -1705,7 +1717,9 @@ ${text}`;
                         if (inline?.data) {
                             return {
                                 mimeType: inline.mimeType || inline.mime_type || 'image/png',
-                                base64: inline.data
+                                base64: inline.data,
+                                source: 'gemini',
+                                usedReferenceImages: refs.length > 0
                             };
                         }
                     }
@@ -2659,6 +2673,64 @@ ATURAN KESINAMBUNGAN ADEGAN (WAJIB, TIDAK BOLEH DILANGGAR):
             </div>`;
         }
 
+        const MAX_IMAGE_REFS = 8;
+        let warnedRefsIgnored = false;
+
+        function findCastPhotoForCharacter(characterName) {
+            const key = normalizeKey(characterName);
+            if (!key) return null;
+            const byName = uploadedCastPhotos.find(photo => {
+                const photoKey = normalizeKey(photo.name);
+                return photoKey && (photoKey.includes(key) || key.includes(photoKey));
+            });
+            if (byName) return byName;
+            return uploadedCastPhotos.length === 1 ? uploadedCastPhotos[0] : null;
+        }
+
+        function buildReferencePack(entries) {
+            const parts = [];
+            const notes = [];
+            entries.forEach(entry => {
+                const image = entry?.image;
+                if (parts.length >= MAX_IMAGE_REFS || !image?.base64) return;
+                parts.push({
+                    inlineData: {
+                        mimeType: image.mimeType || 'image/jpeg',
+                        data: image.base64
+                    }
+                });
+                notes.push(`Gambar ${notes.length + 1}: ${entry.note}`);
+            });
+            return { parts, notes };
+        }
+
+        function referencePrompt(promptText, notes) {
+            if (!notes.length) return promptText;
+            return `${promptText}
+
+ACUAN GAMBAR YANG DILAMPIRKAN (dibaca berurutan, jangan tertukar):
+${notes.join('\n')}
+Wajib dipertahankan: wajah, bentuk rambut, warna kulit, proporsi tubuh, dan kostum dari gambar acuan. Jangan mengganti identitas pemeran.`;
+        }
+
+        function warnReferencesNeedGemini() {
+            if (warnedRefsIgnored || getImageApiKey()) return;
+            warnedRefsIgnored = true;
+            showToast('Foto pemeran belum terbaca: sumber gratis Cloudflare FLUX hanya memproses teks. Isi API Key Gemini agar wajah pemeran dikunci dari foto.', 'warning');
+        }
+
+        function imageSourceCaption(imgObj) {
+            if (imgObj?.source === 'worker') {
+                return imgObj.usedReferenceImages
+                    ? 'Sumber: Cloudflare FLUX'
+                    : 'Sumber: Cloudflare FLUX (teks saja, foto acuan tidak dipakai)';
+            }
+            if (imgObj?.source === 'grok') return 'Sumber: Grok (teks saja, foto acuan tidak dipakai)';
+            return imgObj?.usedReferenceImages
+                ? 'Sumber: Gemini image — memakai foto acuan'
+                : 'Sumber: Gemini image';
+        }
+
         async function generateMovieThumbnail() {
             if (!currentGeneratedData) return;
             if (!canRenderImages()) {
@@ -2688,19 +2760,29 @@ Iconic Location: ${mainLoc}.
 Story Mood: ${safeSynopsis}.
 Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, rich cinematic composition.`;
 
-                const parts = [{ text: promptText }];
-                uploadedCastPhotos.slice(0, 3).forEach(photo => {
-                    parts.push({
-                        inlineData: { mimeType: photo.mimeType, data: photo.base64 }
+                const refEntries = [];
+                (data.characters || []).forEach(character => {
+                    const anchor = characterAnchorStore[normalizeKey(character.name)];
+                    const image = anchor?.img || findCastPhotoForCharacter(character.name);
+                    if (!image) return;
+                    refEntries.push({
+                        image,
+                        note: `pemeran ${character.name} — pertahankan wajah, rambut, dan kostum ${character.outfitLock || 'utama'}`
                     });
                 });
 
-                const imgObj = await callImageProvider(parts, promptText, data.aspectRatio || '16:9', {
+                const refPack = buildReferencePack(refEntries);
+                const finalPrompt = referencePrompt(promptText, refPack.notes);
+                const parts = [{ text: finalPrompt }, ...refPack.parts];
+
+                const imgObj = await callImageProvider(parts, finalPrompt, data.aspectRatio || '16:9', {
                     workerPrompt: buildWorkerThumbnailPrompt(data, castText, mainLoc, safeTitle, safeSynopsis)
                 });
                 currentThumbnailDataUrl = `data:${imgObj.mimeType};base64,${imgObj.base64}`;
                 if (box) {
-                    box.innerHTML = `<img src="${currentThumbnailDataUrl}" alt="Thumbnail ${escapeHtml(safeTitle)}" class="w-full h-full object-cover">`;
+                    box.style.position = 'relative';
+                    box.innerHTML = `<img src="${currentThumbnailDataUrl}" alt="Thumbnail ${escapeHtml(safeTitle)}" class="w-full h-full object-cover">
+                        <p style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.72);color:#d4d4d8;font-size:10px;line-height:1.4;padding:3px 8px;text-align:center">${escapeHtml(imageSourceCaption(imgObj))}</p>`;
                 }
             } catch (err) {
                 if (box) {
@@ -2765,14 +2847,15 @@ Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, 
         }
 
         function buildWorkerScenePrompt(data, scene, outfitsText, locationText) {
+            // FLUX.1 schnell hanya benar-benar membaca bagian awal prompt, jadi identitas karakter ditaruh paling depan.
             return [
-                `Cinematic film still, ${data.characterStyle || 'live action'} style, ${data.visualStyle || 'natural film lighting'}.`,
-                `${scene.cameraShot || 'Medium Shot'} of ${scene.locationName || 'the location'} during ${scene.timeOfDay || 'day'}.`,
-                `Setting: ${locationText}.`,
-                `Characters: ${outfitsText}.`,
+                `Cinematic film still, photorealistic, ${scene.cameraShot || 'medium shot'}.`,
+                `Characters (keep identical faces and outfits): ${outfitsText}.`,
                 `Action: ${sanitizeForAISafety(scene.actionDescription || '')}.`,
-                'Natural expressions, photorealistic, PG safe, no text, no watermark.'
-            ].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1900);
+                `Location: ${locationText}. Time: ${scene.timeOfDay || 'day'}.`,
+                `Style: ${data.characterStyle || 'live action'}, ${data.visualStyle || 'natural film lighting'}.`,
+                'PG safe, natural expressions, no text, no watermark.'
+            ].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1000);
         }
 
         function buildWorkerThumbnailPrompt(data, castText, mainLoc, safeTitle, safeSynopsis) {
@@ -2828,31 +2911,32 @@ STRICT CONTINUITY & LOCKING RULES (DO NOT CHANGE CLOTHES, HOUSE SHAPE, COLORS, O
 5. SAFETY RULE: 100% PG general audience safe, no weapons, no violence, natural emotional expressions.
 ${sceneTransitionImageNote(scene)}`;
 
-            const parts = [{ text: promptText }];
-
+            const refEntries = [];
             if (locAnchor?.img) {
-                parts.push({ inlineData: { mimeType: locAnchor.img.mimeType, data: locAnchor.img.base64 } });
+                refEntries.push({ image: locAnchor.img, note: `foto acuan lokasi "${scene.locationName}" — arsitektur, warna bangunan, dan properti wajib sama` });
             }
             if (prevSameLocImg && prevSameLocScene.sceneNumber !== locAnchor?.sceneNumber) {
-                parts.push({ inlineData: { mimeType: prevSameLocImg.mimeType, data: prevSameLocImg.base64 } });
+                refEntries.push({ image: prevSameLocImg, note: `frame sebelumnya di lokasi yang sama — sudut kamera boleh berubah, latar wajib sama` });
             }
             presentChars.forEach(cName => {
                 const cKey = normalizeKey(cName);
                 const cAnchor = characterAnchorStore[cKey];
                 if (cAnchor?.img) {
-                    parts.push({ inlineData: { mimeType: cAnchor.img.mimeType, data: cAnchor.img.base64 } });
-                } else {
-                    const uploadedMatch = uploadedCastPhotos.find(u =>
-                        normalizeKey(u.name).includes(cKey) || cKey.includes(normalizeKey(u.name))
-                    );
-                    if (uploadedMatch) {
-                        parts.push({ inlineData: { mimeType: uploadedMatch.mimeType, data: uploadedMatch.base64 } });
-                    }
+                    refEntries.push({ image: cAnchor.img, note: `pemeran ${cName} — wajah, rambut, dan kostum hasil render sebelumnya, wajib identik` });
+                    return;
+                }
+                const castPhoto = findCastPhotoForCharacter(cName);
+                if (castPhoto) {
+                    refEntries.push({ image: castPhoto, note: `FOTO ASLI pemeran ${cName} — wajah, bentuk rambut, warna kulit, dan proporsi wajah wajib mengikuti foto ini` });
                 }
             });
 
+            const refPack = buildReferencePack(refEntries);
+            const finalPrompt = referencePrompt(promptText, refPack.notes);
+            const parts = [{ text: finalPrompt }, ...refPack.parts];
+
             try {
-                const imgObj = await callImageProvider(parts, promptText, data.aspectRatio || '16:9', {
+                const imgObj = await callImageProvider(parts, finalPrompt, data.aspectRatio || '16:9', {
                     workerPrompt: buildWorkerScenePrompt(data, scene, lockedOutfitsText, lockedLocationText)
                 });
                 const dataUrl = `data:${imgObj.mimeType};base64,${imgObj.base64}`;
@@ -2870,7 +2954,9 @@ ${sceneTransitionImageNote(scene)}`;
                 });
 
                 if (box) {
-                    box.innerHTML = `<img src="${dataUrl}" alt="Scene ${String(sceneNumber).padStart(3, '0')}" class="w-full h-full object-cover">`;
+                    box.style.position = 'relative';
+                    box.innerHTML = `<img src="${dataUrl}" alt="Scene ${String(sceneNumber).padStart(3, '0')}" class="w-full h-full object-cover">
+                        <p style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.72);color:#d4d4d8;font-size:10px;line-height:1.4;padding:3px 8px;text-align:center">${escapeHtml(imageSourceCaption(imgObj))}</p>`;
                 }
             } catch (err) {
                 if (box) {

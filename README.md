@@ -82,3 +82,17 @@ service cloud.firestore {
 ```
 
 Dengan aturan itu setiap pengguna hanya bisa mengakses dokumennya sendiri.
+
+## Konsistensi wajah pemeran
+
+Foto pemeran di panel "Referensi Wajah Pemeran" hanya bisa dibaca model yang
+mendukung input gambar. Pembagian tugasnya:
+
+- Ada foto acuan + API Key Gemini: Gemini image dipakai lebih dulu karena bisa
+  membaca foto, dan prompt menyebut urutan gambar acuan satu per satu.
+- Tanpa API Key Gemini: sumber gratis Cloudflare FLUX hanya memproses teks,
+  jadi foto tidak dipakai. Aplikasi memberi peringatan, dan keterangan di bawah
+  gambar menyebut sumbernya.
+
+Setiap gambar yang dirender menampilkan keterangan sumber di sudut bawah, jadi
+terlihat apakah foto acuan benar-benar dipakai atau tidak.
