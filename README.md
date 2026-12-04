@@ -51,3 +51,34 @@ Gambar scene dan thumbnail memakai Cloudflare Workers AI (FLUX.1 schnell) lewat
 Worker `https://cineprompt-api.appsidhanie.workers.dev`. URL ini terisi otomatis
 sebagai nilai bawaan; bisa diganti atau dikosongkan di **Atur API Key**.
 Bila dikosongkan, aplikasi kembali memakai Gemini Image dengan API key manual.
+
+## Login Google & Sinkronisasi Proyek
+
+Konfigurasi Firebase ada di `window.CINEPROMPT_FIREBASE_CONFIG` di dalam
+`cineprompt.html`, memakai project `cineprompt-8a29c`. Login, logout, dan
+sinkronisasi proyek ke Firestore sudah ada di kode aplikasi.
+
+Terverifikasi: popup Google terbuka normal dari `https://kdsmedia.github.io`
+dan `http://localhost:12000`, jadi kedua origin itu sudah terdaftar sebagai
+authorized domain.
+
+### Aturan Firestore wajib diganti
+
+Aturan project ini masih terbuka: permintaan tulis tanpa login pun lolos
+pemeriksaan aturan. Artinya siapa pun yang tahu project ID bisa membaca,
+mengubah, atau menghapus proyek semua pengguna.
+
+Buka Firebase Console -> Firestore Database -> Rules, lalu pakai:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /artifacts/{appId}/users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
+```
+
+Dengan aturan itu setiap pengguna hanya bisa mengakses dokumennya sendiri.
