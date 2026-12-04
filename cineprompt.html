@@ -421,6 +421,10 @@
         </div>
     </main>
 
+    <footer class="max-w-7xl mx-auto px-4 sm:px-6 pb-8 text-center">
+        <p class="text-[11px] text-zinc-600">CinePrompt AI • Ide cerita tanpa batas karakter • <span id="buildTag">build 2026-12-04</span></p>
+    </footer>
+
     <!-- Modal Pengaturan API Key (Gemini & Grok) -->
     <div id="apiKeyModal" role="dialog" aria-modal="true" aria-labelledby="apiKeyModalTitle" aria-hidden="true" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="w-full max-w-lg rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh] overflow-y-auto">
@@ -1191,7 +1195,7 @@
             return obj;
         }
 
-        const STORY_CONDENSE_THRESHOLD = 60000;
+        const STORY_CONDENSE_THRESHOLD = 200000;
 
         function updateCharCount() {
             const storyEl = document.getElementById('storyInput');
@@ -1200,15 +1204,15 @@
             const length = storyEl.value.length;
             const long = length > STORY_CONDENSE_THRESHOLD;
             charCountEl.textContent = long
-                ? `${length.toLocaleString('id-ID')} karakter • naskah panjang, diringkas otomatis sebelum dianalisis`
+                ? `${length.toLocaleString('id-ID')} karakter • sangat panjang, diringkas otomatis sebelum dianalisis`
                 : `${length.toLocaleString('id-ID')} karakter`;
             charCountEl.style.color = long ? 'rgb(252 211 77)' : '';
         }
 
         function truncateStoryForPrompt(storyText) {
-            const head = storyText.slice(0, 45000);
-            const tail = storyText.slice(-15000);
-            return `${head}\n\n[...bagian tengah naskah dipangkas otomatis karena terlalu panjang...]\n\n${tail}`;
+            const head = storyText.slice(0, 150000);
+            const tail = storyText.slice(-50000);
+            return `${head}\n\n[...bagian tengah naskah dipangkas otomatis karena melebihi 200.000 karakter...]\n\n${tail}`;
         }
 
         async function condenseStoryIfNeeded(storyText) {
@@ -3149,8 +3153,16 @@ ${sceneTransitionImageNote(scene)}`;
 
             const storyEl = document.getElementById('storyInput');
             if (storyEl) {
+                // Ide cerita sengaja tanpa batas karakter: bebas tempel naskah sepanjang apa pun.
+                storyEl.removeAttribute('maxlength');
+                const growStoryBox = () => {
+                    storyEl.style.height = 'auto';
+                    storyEl.style.height = `${Math.min(storyEl.scrollHeight, 520)}px`;
+                };
+                growStoryBox();
                 let storyPrefsTimer = null;
                 storyEl.addEventListener('input', () => {
+                    growStoryBox();
                     updateCharCount();
                     clearTimeout(storyPrefsTimer);
                     storyPrefsTimer = setTimeout(savePreferences, 400);
