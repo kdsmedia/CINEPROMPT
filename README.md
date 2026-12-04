@@ -1,1 +1,33 @@
 # CINEPROMPT
+
+Studio pembuat naskah & visual film konsisten (satu file HTML, tanpa build step).
+
+**Situs:** https://kdsmedia.github.io/CINEPROMPT/
+
+## Isi repo
+
+| File | Keterangan |
+| --- | --- |
+| `index.html` | Halaman pembuka, mengarahkan ke aplikasi |
+| `cineprompt_ai_studio_pembuat_naskah_visual_film_konsisten.html` | Aplikasi lengkap (UI + logika) |
+
+## Menjalankan
+
+Buka situs di atas, atau unduh file aplikasinya dan buka langsung di browser — tidak perlu server.
+
+## API Key
+
+Aplikasi memanggil Google Gemini langsung dari browser, jadi key tidak disimpan di repo ini.
+Klik **Atur API Key** di aplikasi, lalu isi:
+
+- **Google Gemini API Key** — untuk naskah dan sinopsis.
+- **Gemini API Key untuk Gambar** — opsional, dipakai bila key utama tidak punya kuota model gambar.
+- **Grok (xAI) API Key** — opsional, alternatif penyedia naskah/gambar.
+
+Key disimpan hanya di `sessionStorage` tab tersebut dan dikirim langsung ke Google/xAI, tidak lewat server lain.
+
+> Catatan: model gambar Gemini memerlukan billing aktif di project Google Cloud terkait. Tanpa billing, permintaan gambar akan dijawab `429` dengan `limit: 0`.
+
+## Keamanan
+
+Jangan menaruh API key di dalam file yang di-commit. Repo ini publik, dan GitHub Push Protection akan menolak push yang memuat kredensial.
