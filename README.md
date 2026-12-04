@@ -28,6 +28,19 @@ Key disimpan hanya di `sessionStorage` tab tersebut dan dikirim langsung ke Goog
 
 > Catatan: model gambar Gemini memerlukan billing aktif di project Google Cloud terkait. Tanpa billing, permintaan gambar akan dijawab `429` dengan `limit: 0`.
 
+## Gambar tanpa biaya
+
+Tiga jalur, pilih satu:
+
+| Jalur | Kuota gratis | Catatan |
+| --- | --- | --- |
+| Google AI Studio (`gemini-2.5-flash-image`) | ±500–1.500 gambar/hari | Key harus dibuat di AI Studio, bukan key project GCP. Mendukung gambar referensi (wajah & kostum konsisten). |
+| Cloudflare Workers AI (`flux-1-schnell`) | 10.000 Neuron/hari, ±170–230 gambar | Tanpa kartu kredit. Key tersembunyi di Worker. Tidak menerima gambar referensi. |
+| Pollinations (`image.pollinations.ai`) | Tanpa key | Tanpa SLA, kualitas bervariasi. |
+
+Worker Cloudflare sudah disiapkan di folder [`worker/`](worker/README.md): endpoint `/image`
+untuk gambar, `/script` untuk proxy naskah, CORS terbatas ke origin aplikasi.
+
 ## Keamanan
 
 Jangan menaruh API key di dalam file yang di-commit. Repo ini publik, dan GitHub Push Protection akan menolak push yang memuat kredensial.

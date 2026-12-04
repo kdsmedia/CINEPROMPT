@@ -1,0 +1,59 @@
+# CinePrompt API Worker
+
+Worker kecil untuk dua hal:
+
+1. **Gambar gratis** — memanggil Workers AI `@cf/black-forest-labs/flux-1-schnell` dari akun Cloudflare Anda. Free plan memberi 10.000 Neuron/hari (sekitar 170–230 gambar/hari), tanpa kartu kredit.
+2. **Menyembunyikan API key** — key Gemini disimpan sebagai secret Worker, jadi tidak pernah muncul di HTML yang di-commit ke repo publik.
+
+## Endpoint
+
+| Method | Path | Body | Balasan |
+| --- | --- | --- | --- |
+| GET | `/health` | – | `{ ok, imageModel, scriptProxy }` |
+| POST | `/image` | `{ prompt, steps? }` | `{ image: "<base64 jpeg>", mimeType }` |
+| POST | `/script` | `{ model?, body }` | respons mentah Gemini `generateContent` |
+
+Kalau `APP_TOKEN` diisi, semua request (kecuali `/health` dan preflight) harus menyertakan header `x-app-token`.
+
+## Deploy lewat dashboard (tanpa CLI)
+
+1. Buka <https://dash.cloudflare.com> → **Workers & Pages** → **Create** → **Worker**.
+2. Beri nama, misalnya `cineprompt-api`, lalu **Deploy**.
+3. Klik **Edit code**, hapus isi default, tempel seluruh isi `src/index.js`, lalu **Deploy**.
+4. Buka **Settings → Bindings → Add → Workers AI**, isi nama variabel `AI`, simpan.
+5. (Opsional) **Settings → Variables and Secrets**:
+   - `GEMINI_API_KEY` — untuk proxy naskah (`/script`).
+   - `APP_TOKEN` — token acak, agar hanya aplikasi Anda yang bisa memakai Worker.
+   - `ALLOWED_ORIGINS` — default sudah `https://kdsmedia.github.io`; tambahkan domain Anda bila perlu.
+6. Salin URL Worker, misalnya `https://cineprompt-api.<subdomain>.workers.dev`.
+
+## Deploy lewat CLI
+
+```bash
+cd worker
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put APP_TOKEN
+npx wrangler secret put GEMINI_API_KEY   # opsional
+```
+
+## Uji cepat
+
+```bash
+curl -s https://cineprompt-api.<subdomain>.workers.dev/health
+
+curl -s -X POST https://cineprompt-api.<subdomain>.workers.dev/image \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"cinematic photo of a traditional Javanese living room, warm afternoon light"}' \
+  | head -c 120
+```
+
+## Memakai di aplikasi
+
+Buka CinePrompt → **Atur API Key** → isi **URL Cloudflare Worker**. Setelah itu tombol
+Render Gambar/Thumbnail memakai Worker (FLUX.1 schnell) alih-alih Gemini.
+
+Catatan: FLUX.1 schnell tidak menerima gambar referensi, jadi konsistensi wajah/kostum
+bertumpu pada teks prompt (yang sudah memuat kunci busana dan arsitektur). Kalau butuh
+konsistensi maksimal dengan referensi gambar, pakai key Google AI Studio dengan kuota
+model gambar.
