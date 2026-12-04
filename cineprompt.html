@@ -299,8 +299,8 @@
 
                     <!-- Peringatan Mode Contoh (tanpa API Key) -->
                     <div id="demoModeNotice" class="hidden p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
-                        <p class="text-xs font-bold text-amber-300">Mode contoh — API Key belum diatur</p>
-                        <p class="text-[11px] text-amber-200/80 leading-relaxed">Naskah akan memakai template contoh, bukan hasil AI. Masukkan API Key Gemini (gratis) untuk naskah, thumbnail, gambar, dan video yang benar-benar dibuat AI.</p>
+                        <p id="demoModeTitle" class="text-xs font-bold text-amber-300">Mode contoh — API Key belum diatur</p>
+                        <p id="demoModeBody" class="text-[11px] text-amber-200/80 leading-relaxed">Naskah akan memakai template contoh, bukan hasil AI. Masukkan API Key Gemini (gratis) untuk naskah, thumbnail, gambar, dan video yang benar-benar dibuat AI.</p>
                         <button type="button" onclick="toggleApiKeyModal(true)" class="text-[11px] font-bold text-amber-300 underline underline-offset-2 hover:text-amber-200">Atur API Key sekarang</button>
                     </div>
 
@@ -458,6 +458,7 @@
                 <div class="p-3.5 rounded-xl bg-zinc-950/80 border border-emerald-500/25 space-y-2">
                     <label for="workerUrlInput" class="block text-xs font-semibold uppercase tracking-wider text-emerald-300">URL Cloudflare Worker (Opsional)</label>
                     <input id="workerUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="https://cineprompt-api.nama.workers.dev" aria-describedby="workerNote" class="w-full rounded-xl bg-zinc-900 border border-zinc-800 focus:border-emerald-500 text-sm text-zinc-100 p-3 outline-none transition">
+                    <label for="workerTokenInput" class="block text-[11px] font-semibold text-zinc-400 mt-1">Token aplikasi (opsional)</label>
                     <input id="workerTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="Token aplikasi (isi bila Worker memakai APP_TOKEN)" class="w-full rounded-xl bg-zinc-900 border border-zinc-800 focus:border-emerald-500 text-xs text-zinc-100 p-2.5 outline-none transition">
                     <p id="workerNote" class="text-[11px] text-zinc-400 leading-relaxed">Bila diisi, gambar dibuat lewat Worker (FLUX.1 schnell, kuota gratis harian Cloudflare) dan API key tidak dikirim dari browser.</p>
                 </div>
@@ -912,9 +913,28 @@
             return { mimeType: data.mimeType || 'image/jpeg', base64: data.image };
         }
 
-        async function callImageProvider(parts, promptText, aspectRatio = '16:9') {
-            if (getWorkerUrl()) return callWorkerImageModel(promptText, aspectRatio);
-            return callGeminiImageModel(parts, aspectRatio);
+        async function callImageProvider(parts, promptText, aspectRatio = '16:9', options = {}) {
+            const workerPrompt = options.workerPrompt || promptText;
+            const providers = [];
+            if (getWorkerUrl()) providers.push('worker');
+            if (getImageApiKey()) providers.push('gemini');
+            if (!providers.length) {
+                throw new Error('Belum ada sumber gambar. Isi API Key Gemini atau URL Cloudflare Worker.');
+            }
+
+            const failures = [];
+            for (const provider of providers) {
+                try {
+                    return provider === 'worker'
+                        ? await callWorkerImageModel(workerPrompt, aspectRatio)
+                        : await callGeminiImageModel(parts, aspectRatio);
+                } catch (err) {
+                    const message = String(err?.message || err);
+                    failures.push(`${provider}: ${message}`);
+                    console.warn(`[CinePrompt] Sumber gambar ${provider} gagal, mencoba sumber berikutnya.`, message);
+                }
+            }
+            throw new Error(failures.join(' | '));
         }
 
         function hasAnyAiKey() {
@@ -961,6 +981,18 @@
             if (label) label.textContent = labelText;
             if (btn) btn.setAttribute('aria-label', ariaText);
             if (notice) notice.classList.toggle('hidden', hasGemini || hasGrok);
+
+            const noticeTitle = document.getElementById('demoModeTitle');
+            const noticeBody = document.getElementById('demoModeBody');
+            if (noticeTitle && noticeBody) {
+                if (canRenderImages()) {
+                    noticeTitle.textContent = 'Naskah mode contoh — gambar tetap dibuat AI';
+                    noticeBody.textContent = 'Gambar scene dan thumbnail dibuat Cloudflare Workers AI. Naskah, dialog, dan video masih template; isi API Key Gemini agar semuanya dibuat AI.';
+                } else {
+                    noticeTitle.textContent = 'Mode contoh — API Key belum diatur';
+                    noticeBody.textContent = 'Naskah akan memakai template contoh, bukan hasil AI. Masukkan API Key Gemini (gratis) untuk naskah, thumbnail, gambar, dan video yang benar-benar dibuat AI.';
+                }
+            }
         }
 
         function restoreApiKeys() {
@@ -2659,7 +2691,9 @@ Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, 
                     });
                 });
 
-                const imgObj = await callImageProvider(parts, promptText, data.aspectRatio || '16:9');
+                const imgObj = await callImageProvider(parts, promptText, data.aspectRatio || '16:9', {
+                    workerPrompt: buildWorkerThumbnailPrompt(data, castText, mainLoc, safeTitle, safeSynopsis)
+                });
                 currentThumbnailDataUrl = `data:${imgObj.mimeType};base64,${imgObj.base64}`;
                 if (box) {
                     box.innerHTML = `<img src="${currentThumbnailDataUrl}" alt="Thumbnail ${escapeHtml(safeTitle)}" class="w-full h-full object-cover">`;
@@ -2737,6 +2771,17 @@ Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, 
             ].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1900);
         }
 
+        function buildWorkerThumbnailPrompt(data, castText, mainLoc, safeTitle, safeSynopsis) {
+            return [
+                `Cinematic movie poster key art, ${data.characterStyle || 'live action'} style, ${data.visualStyle || 'natural film lighting'}.`,
+                safeTitle ? `Theme: ${safeTitle}.` : '',
+                `Characters: ${castText}.`,
+                mainLoc ? `Setting: ${mainLoc}.` : '',
+                `Mood: ${String(safeSynopsis || '').slice(0, 220).replace(/[.\s]+$/, '')}.`,
+                'Dramatic poster composition with clear space at the top, photorealistic, no text, no letters, no watermark.'
+            ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 1900);
+        }
+
         async function generateSceneImage(sceneNumber) {
             if (!currentGeneratedData) return;
             const data = currentGeneratedData;
@@ -2803,10 +2848,9 @@ ${sceneTransitionImageNote(scene)}`;
             });
 
             try {
-                const imagePrompt = getWorkerUrl()
-                    ? buildWorkerScenePrompt(data, scene, lockedOutfitsText, lockedLocationText)
-                    : promptText;
-                const imgObj = await callImageProvider(parts, imagePrompt, data.aspectRatio || '16:9');
+                const imgObj = await callImageProvider(parts, promptText, data.aspectRatio || '16:9', {
+                    workerPrompt: buildWorkerScenePrompt(data, scene, lockedOutfitsText, lockedLocationText)
+                });
                 const dataUrl = `data:${imgObj.mimeType};base64,${imgObj.base64}`;
                 sceneImageStore[sceneNumber] = imgObj;
 
