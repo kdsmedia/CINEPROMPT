@@ -148,9 +148,9 @@
                     <div>
                         <div class="flex items-center justify-between mb-1.5">
                             <label for="storyInput" class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Ide Cerita / Sinopsis Film</label>
-                            <span id="charCount" class="text-[11px] text-zinc-400 tabular-nums" aria-live="polite">0 / 4.000 karakter</span>
+                            <span id="charCount" class="text-[11px] text-zinc-400 tabular-nums" aria-live="polite">0 karakter</span>
                         </div>
-                        <textarea id="storyInput" rows="4" maxlength="4000" aria-describedby="charCount" placeholder="Contoh: Di sebuah rumah kayu pinggir pantai di Yogyakarta, Raka dan adiknya Sari menemukan kompas tua milik kakek mereka yang membawa petualangan mencari peninggalan sejarah keluarga..." class="w-full rounded-xl bg-zinc-950 border border-zinc-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm text-zinc-100 placeholder-zinc-500 p-3.5 outline-none transition"></textarea>
+                        <textarea id="storyInput" rows="4" aria-describedby="charCount" placeholder="Contoh: Di sebuah rumah kayu pinggir pantai di Yogyakarta, Raka dan adiknya Sari menemukan kompas tua milik kakek mereka yang membawa petualangan mencari peninggalan sejarah keluarga..." class="w-full rounded-xl bg-zinc-950 border border-zinc-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm text-zinc-100 placeholder-zinc-500 p-3.5 outline-none transition"></textarea>
                     </div>
 
                     <!-- Durasi Film & Tabel Pembagian Episode -->
@@ -1150,11 +1150,59 @@
             return obj;
         }
 
+        const STORY_CONDENSE_THRESHOLD = 60000;
+
         function updateCharCount() {
             const storyEl = document.getElementById('storyInput');
             const charCountEl = document.getElementById('charCount');
             if (!storyEl || !charCountEl) return;
-            charCountEl.textContent = `${storyEl.value.length} / 4.000 karakter`;
+            const length = storyEl.value.length;
+            const long = length > STORY_CONDENSE_THRESHOLD;
+            charCountEl.textContent = long
+                ? `${length.toLocaleString('id-ID')} karakter • naskah panjang, diringkas otomatis sebelum dianalisis`
+                : `${length.toLocaleString('id-ID')} karakter`;
+            charCountEl.style.color = long ? 'rgb(252 211 77)' : '';
+        }
+
+        function truncateStoryForPrompt(storyText) {
+            const head = storyText.slice(0, 45000);
+            const tail = storyText.slice(-15000);
+            return `${head}\n\n[...bagian tengah naskah dipangkas otomatis karena terlalu panjang...]\n\n${tail}`;
+        }
+
+        async function condenseStoryIfNeeded(storyText) {
+            const text = String(storyText || '');
+            if (text.length <= STORY_CONDENSE_THRESHOLD) return { text, condensed: false };
+            if (!getActiveApiKey()) return { text: truncateStoryForPrompt(text), condensed: true };
+
+            const schema = {
+                type: 'OBJECT',
+                properties: { condensedStory: { type: 'STRING' } },
+                required: ['condensedStory']
+            };
+            const prompt = `Anda adalah editor naskah film. Ringkas naskah/ide cerita panjang berikut menjadi OUTLINE PRODUKSI yang padat tetapi lengkap, maksimum 18.000 karakter.
+
+WAJIB DIPERTAHANKAN:
+- Urutan alur dari awal sampai akhir (jangan mengubah urutan adegan).
+- Semua nama karakter beserta peran dan ciri fisik/kostum yang disebut naskah.
+- Semua lokasi beserta urutan kemunculannya, dan perubahan waktu (pagi/siang/sore/malam) di setiap lokasi.
+- Titik balik, konflik utama, dan ending.
+- Dialog penting: tulis ulang intinya dalam satu kalimat per adegan.
+
+HINDARI: komentar teknis kamera, catatan produksi, pengulangan, dan ringkasan yang menghilangkan adegan.
+
+Naskah:
+${text}`;
+
+            try {
+                const result = await callGeminiStructuredJSON(prompt, schema);
+                const condensed = String(result?.condensedStory || '').trim();
+                if (condensed.length < 200) throw new Error('Ringkasan terlalu pendek.');
+                return { text: condensed, condensed: true };
+            } catch (err) {
+                console.warn('[CinePrompt] Gagal meringkas naskah, memakai potongan awal+akhir.', err);
+                return { text: truncateStoryForPrompt(text), condensed: true, fallback: true };
+            }
         }
 
         function fillExampleStory() {
@@ -2002,6 +2050,17 @@
             currentThumbnailDataUrl = "";
 
             try {
+                const preparedStory = await condenseStoryIfNeeded(safeStory);
+                const storyContext = preparedStory.text;
+                if (preparedStory.condensed) {
+                    showToast(
+                        preparedStory.fallback
+                            ? 'Naskah sangat panjang: bagian tengah dipangkas otomatis agar tetap bisa dianalisis.'
+                            : 'Naskah panjang diringkas otomatis menjadi outline sebelum dianalisis.',
+                        'info'
+                    );
+                }
+
                 setProgress(10, 'Menyusun Master Production Bible (Kunci Karakter, Kostum & Lokasi)...');
 
                 const castPhotosHint = uploadedCastPhotos.length
@@ -2011,7 +2070,7 @@
                 const biblePrompt = `Anda adalah Sutradara Film & Showrunner profesional. Buat Master Production Bible untuk film berikut.
 ATURAN MUTLAK KEAMANAN AI: Seluruh cerita, karakter, dan latar wajib 100% aman (General Audience / PG), bebas kekerasan, bebas senjata/benda tajam, bebas darah/luka, bebas kata kasar, dan ramah semua filter generator video/gambar AI.
 
-Ide Cerita: ${safeStory}
+Ide Cerita: ${storyContext}
 Negara & Budaya Latar: ${country}
 Bahasa Dialog Wajib: ${dialogueLanguage}
 Genre: ${genre}
@@ -2074,13 +2133,13 @@ TUGAS KONSISTENSI KETAT:
                     bible = sanitizeObjectDeep(rawBible || {});
                 } catch (bibleErr) {
                     console.warn('[CinePrompt] Bible AI fallback diaktifkan:', bibleErr?.message || bibleErr);
-                    const firstSentence = (safeStory.split(/[.!?\n]/)[0] || '').trim();
+                    const firstSentence = (storyContext.split(/[.!?\n]/)[0] || '').trim();
                     const inferredTitle = (firstSentence.length > 60
                         ? `${firstSentence.slice(0, 60).replace(/\s+\S*$/, '')}…`
                         : firstSentence) || 'Kisah Layar Lebar';
                     bible = {
                         title: inferredTitle,
-                        synopsis: safeStory,
+                        synopsis: storyContext.length > 1500 ? `${storyContext.slice(0, 1500)}…` : storyContext,
                         characters: uploadedCastPhotos.length
                             ? uploadedCastPhotos.slice(0, 4).map((p, i) => ({
                                 name: p.name || `Pemeran ${i + 1}`,
@@ -2112,7 +2171,7 @@ TUGAS KONSISTENSI KETAT:
                         episodeOutlines: blueprint.episodes.map(ep => ({
                             episodeNumber: ep.episodeNumber,
                             episodeTitle: `Babak ${ep.episodeNumber}`,
-                            summary: safeStory
+                            summary: storyContext.length > 1500 ? `${storyContext.slice(0, 1500)}…` : storyContext
                         }))
                     };
                 }
@@ -2274,7 +2333,7 @@ ATURAN KESINAMBUNGAN ADEGAN (WAJIB, TIDAK BOLEH DILANGGAR):
                 currentGeneratedData = {
                     id: 'proj_' + Date.now(),
                     title: bible.title || 'Film Tanpa Judul',
-                    synopsis: bible.synopsis || safeStory,
+                    synopsis: bible.synopsis || (storyContext.length > 1500 ? `${storyContext.slice(0, 1500)}…` : storyContext),
                     country,
                     dialogueLanguage,
                     aspectRatio,
@@ -3023,8 +3082,14 @@ ${sceneTransitionImageNote(scene)}`;
 
             const storyEl = document.getElementById('storyInput');
             if (storyEl) {
+                let storyPrefsTimer = null;
                 storyEl.addEventListener('input', () => {
                     updateCharCount();
+                    clearTimeout(storyPrefsTimer);
+                    storyPrefsTimer = setTimeout(savePreferences, 400);
+                });
+                storyEl.addEventListener('blur', () => {
+                    clearTimeout(storyPrefsTimer);
                     savePreferences();
                 });
                 storyEl.addEventListener('keydown', (event) => {
