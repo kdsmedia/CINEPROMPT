@@ -105,7 +105,7 @@
                         <h1 class="text-[15px] sm:text-lg font-extrabold tracking-tight text-white truncate">CinePrompt AI</h1>
                         <span class="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 uppercase tracking-wider">Studio Pro</span>
                     </div>
-                    <p class="hidden sm:block text-[11px] text-zinc-400 truncate">Naskah Episode, Kunci Kostum & Lokasi, Thumbnail & Frame/Video Konsisten</p>
+                    <p class="hidden sm:block text-[11px] text-zinc-400 truncate">Naskah Episode, Kunci Kostum & Lokasi, Thumbnail & Frame/Video Konsisten • <span class="text-emerald-400 font-semibold">build 2026-12-04</span></p>
                 </div>
             </div>
 
@@ -3136,6 +3136,15 @@ ${sceneTransitionImageNote(scene)}`;
         // =========================================================================
         // 12. INISIALISASI HALAMAN
         // =========================================================================
+        function warnIfOpenedFromDisk() {
+            if (location.protocol !== 'file:') return;
+            const bar = document.createElement('div');
+            bar.setAttribute('role', 'alert');
+            bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:9999;background:#7c2d12;color:#fed7aa;border-bottom:1px solid #ea580c;padding:10px 14px;font:600 12px/1.5 system-ui,sans-serif;text-align:center';
+            bar.textContent = 'Anda membuka file HTML dari komputer (file://), bukan dari GitHub Pages. Salinan lokal ini bisa versi lama dan masih membatasi 4.000 karakter. Buka https://kdsmedia.github.io/CINEPROMPT/ untuk versi terbaru.';
+            document.body.appendChild(bar);
+        }
+
         function initCinePromptApp() {
             loadLocalProjects();
             restorePreferences();
@@ -3145,6 +3154,8 @@ ${sceneTransitionImageNote(scene)}`;
             renderCastPhotoList();
             updateDurationEpisodePreview();
             updateCharCount();
+
+            warnIfOpenedFromDisk();
 
             ['countrySelect', 'dialogueLanguageSelect', 'aspectRatioSelect', 'genreSelect', 'characterStyle', 'visualStyle', 'durationSelect', 'customLanguageInput'].forEach(id => {
                 document.getElementById(id)?.addEventListener('change', savePreferences);
