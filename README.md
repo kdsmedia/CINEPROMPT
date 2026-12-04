@@ -9,7 +9,7 @@ Studio pembuat naskah & visual film konsisten (satu file HTML, tanpa build step)
 | File | Keterangan |
 | --- | --- |
 | `index.html` | Halaman pembuka, mengarahkan ke aplikasi |
-| `cineprompt_ai_studio_pembuat_naskah_visual_film_konsisten.html` | Aplikasi lengkap (UI + logika) |
+| `cineprompt.html` | Aplikasi lengkap (UI + logika) |
 
 ## Menjalankan
 
@@ -44,3 +44,10 @@ untuk gambar, `/script` untuk proxy naskah, CORS terbatas ke origin aplikasi.
 ## Keamanan
 
 Jangan menaruh API key di dalam file yang di-commit. Repo ini publik, dan GitHub Push Protection akan menolak push yang memuat kredensial.
+
+## Sumber Gambar
+
+Gambar scene dan thumbnail memakai Cloudflare Workers AI (FLUX.1 schnell) lewat
+Worker `https://cineprompt-api.appsidhanie.workers.dev`. URL ini terisi otomatis
+sebagai nilai bawaan; bisa diganti atau dikosongkan di **Atur API Key**.
+Bila dikosongkan, aplikasi kembali memakai Gemini Image dengan API key manual.

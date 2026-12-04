@@ -1,0 +1,4 @@
+
+worker/.wrangler/
+.agent_tmp/
+node_modules/

@@ -539,6 +539,9 @@
         // PERINGATAN: file ini dikirim ke browser, jadi key yang diisi di sini
         // bisa dibaca siapa pun yang membuka halaman (View Source / DevTools).
         const BUILTIN_GEMINI_KEY = "";
+        // Worker gambar bawaan (Workers AI FLUX.1 schnell). Boleh dikosongkan
+        // pengguna lewat modal API Key; kalau dikosongkan, gambar memakai Gemini.
+        const DEFAULT_WORKER_URL = "https://cineprompt-api.appsidhanie.workers.dev";
         const apiKey = "";
         let customUserApiKey = "";
         let customGrokApiKey = "";
@@ -915,7 +918,11 @@
         }
 
         function hasAnyAiKey() {
-            return Boolean(getActiveApiKey() || getActiveGrokKey() || getWorkerUrl());
+            return Boolean(getActiveApiKey() || getActiveGrokKey());
+        }
+
+        function canRenderImages() {
+            return Boolean(getImageApiKey() || getWorkerUrl());
         }
 
         function updateApiKeyHeaderUI() {
@@ -960,7 +967,9 @@
             customUserApiKey = safeSessionGet(CINEPROMPT_STORAGE.geminiKey);
             customGrokApiKey = safeSessionGet(CINEPROMPT_STORAGE.grokKey);
             customImageApiKey = safeSessionGet(CINEPROMPT_STORAGE.imageKey);
-            customWorkerUrl = safeSessionGet(CINEPROMPT_STORAGE.workerUrl) || '';
+            let storedWorkerUrl = null;
+            try { storedWorkerUrl = sessionStorage.getItem(CINEPROMPT_STORAGE.workerUrl); } catch (_) { storedWorkerUrl = null; }
+            customWorkerUrl = storedWorkerUrl === null ? DEFAULT_WORKER_URL : storedWorkerUrl;
             customWorkerToken = safeSessionGet(CINEPROMPT_STORAGE.workerToken) || '';
             activeAiProvider = customGrokApiKey && !customUserApiKey ? 'grok' : 'gemini';
         }
@@ -2616,9 +2625,9 @@ ATURAN KESINAMBUNGAN ADEGAN (WAJIB, TIDAK BOLEH DILANGGAR):
 
         async function generateMovieThumbnail() {
             if (!currentGeneratedData) return;
-            if (!hasAnyAiKey()) {
+            if (!canRenderImages()) {
                 showThumbnailNeedsKey();
-                showToast('Thumbnail AI membutuhkan API Key Gemini.', 'warning');
+                showToast('Thumbnail AI membutuhkan API Key Gemini atau URL Cloudflare Worker.', 'warning');
                 toggleApiKeyModal(true);
                 return;
             }
@@ -2674,8 +2683,8 @@ Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, 
         }
 
         function enqueueSceneImage(sceneNumber) {
-            if (!hasAnyAiKey()) {
-                showToast('Render gambar membutuhkan API Key Gemini.', 'warning');
+            if (!canRenderImages()) {
+                showToast('Render gambar membutuhkan API Key Gemini atau URL Cloudflare Worker.', 'warning');
                 toggleApiKeyModal(true);
                 return;
             }
@@ -2691,8 +2700,8 @@ Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, 
 
         function renderAllEpisodeImages(episodeNumber) {
             if (!currentGeneratedData) return;
-            if (!hasAnyAiKey()) {
-                showToast('Render gambar membutuhkan API Key Gemini.', 'warning');
+            if (!canRenderImages()) {
+                showToast('Render gambar membutuhkan API Key Gemini atau URL Cloudflare Worker.', 'warning');
                 toggleApiKeyModal(true);
                 return;
             }
@@ -2715,6 +2724,17 @@ Safety Rule: 100% family-friendly PG general audience, no weapons, no violence, 
             }
 
             isProcessingQueue = false;
+        }
+
+        function buildWorkerScenePrompt(data, scene, outfitsText, locationText) {
+            return [
+                `Cinematic film still, ${data.characterStyle || 'live action'} style, ${data.visualStyle || 'natural film lighting'}.`,
+                `${scene.cameraShot || 'Medium Shot'} of ${scene.locationName || 'the location'} during ${scene.timeOfDay || 'day'}.`,
+                `Setting: ${locationText}.`,
+                `Characters: ${outfitsText}.`,
+                `Action: ${sanitizeForAISafety(scene.actionDescription || '')}.`,
+                'Natural expressions, photorealistic, PG safe, no text, no watermark.'
+            ].join(' ').replace(/\s+/g, ' ').trim().slice(0, 1900);
         }
 
         async function generateSceneImage(sceneNumber) {
@@ -2783,7 +2803,10 @@ ${sceneTransitionImageNote(scene)}`;
             });
 
             try {
-                const imgObj = await callImageProvider(parts, promptText, data.aspectRatio || '16:9');
+                const imagePrompt = getWorkerUrl()
+                    ? buildWorkerScenePrompt(data, scene, lockedOutfitsText, lockedLocationText)
+                    : promptText;
+                const imgObj = await callImageProvider(parts, imagePrompt, data.aspectRatio || '16:9');
                 const dataUrl = `data:${imgObj.mimeType};base64,${imgObj.base64}`;
                 sceneImageStore[sceneNumber] = imgObj;
 

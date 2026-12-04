@@ -37,6 +37,20 @@ npx wrangler secret put APP_TOKEN
 npx wrangler secret put GEMINI_API_KEY   # opsional
 ```
 
+## Worker aktif
+
+- URL: `https://cineprompt-api.appsidhanie.workers.dev`
+- Akun Cloudflare: ALTOMEDIA
+- Model: `@cf/black-forest-labs/flux-1-schnell`
+- Aplikasi memakai URL ini sebagai bawaan (`DEFAULT_WORKER_URL`). Kosongkan kolom
+  "URL Cloudflare Worker" di modal API Key bila ingin kembali ke Gemini Image.
+
+Deploy ulang setelah mengubah `src/index.js`:
+
+```bash
+cd worker && npx wrangler deploy
+```
+
 ## Deploy lewat API token (tanpa login browser)
 
 Dipakai bila akun memakai 2FA atau bila deployment dijalankan oleh agen/CI.
